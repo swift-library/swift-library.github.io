@@ -180,9 +180,11 @@ class InputTests(unittest.TestCase):
         manifest = {"products": [
             {"type": {"library": ["automatic"]}, "targets": ["One", "Two"]},
             {"type": {"library": ["dynamic"]}, "targets": ["One"]},
+            {"type": {"library": ["dynamic"]}, "targets": ["_Internal"]},
             {"type": {"executable": None}, "targets": ["CLI"]},
         ]}
         self.assertEqual(build_site.library_targets(manifest, "library-products"), ["One", "Two"])
+        self.assertEqual(build_site.library_targets(manifest, ["_Internal"]), ["_Internal"])
         with self.assertRaises(build_site.SiteError):
             build_site.library_targets(manifest, ["CLI"])
 
