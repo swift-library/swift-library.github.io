@@ -48,7 +48,9 @@ def library_targets(manifest, selection):
             for target in product["targets"]:
                 if target not in names:
                     names.append(target)
-    if selection != "library-products":
+    if selection == "library-products":
+        names = [name for name in names if not name.startswith("_")]
+    else:
         if not isinstance(selection, list) or not set(selection) <= set(names):
             raise SiteError("Documentation targets must be public library targets")
         names = selection
