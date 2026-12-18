@@ -15,7 +15,10 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from site_checks import Links
 from site_docc import normalize_extension_hierarchy
-from site_support import contributor_names, latest_release, profile_presentation, load_presentation, SiteError
+from site_support import (
+    contributor_names, derive_configuration, latest_release, latest_tag,
+    profile_presentation, load_presentation, api_url, SiteError,
+)
 
 loader = importlib.machinery.SourceFileLoader("build_site", str(SCRIPTS / "build-site"))
 spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -320,6 +323,52 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(load_presentation(config, api, {".github": {"default_branch": "main"}}),
                          profile_presentation(config, profile))
         api.text_file.assert_called_once_with("example", ".github", "profile/catalog.json", "main")
+
+    def test_latest_tag_sorts_mixed_prefixed_and_bare_semver(self):
+        class API:
+            def pages(self, endpoint):
+                return [
+                    {"name": "v0.1.0", "commit": {"sha": "1" * 40}},
+                    {"name": "v0.9.0", "commit": {"sha": "2" * 40}},
+                    {"name": "0.10.0-beta.1", "commit": {"sha": "3" * 40}},
+                    {"name": "0.2.0", "commit": {"sha": "4" * 40}},
+                    {"name": "0.10.0", "commit": {"sha": "5" * 40}},
+                    {"name": "v0.10.0-rc.1", "commit": {"sha": "6" * 40}},
+                ]
+        self.assertEqual(latest_tag(API(), "example", "pkg")["name"], "0.10.0")
+
+    def test_derive_configuration_from_profile_and_package_docs(self):
+        profile = {
+            "organization": {"login": "example", "name": "Example", "about": "Packages"},
+            "promise": "Packages for apps.", "description": "Packages for apps.",
+            "secondary": "Secondary.", "website": "https://example.github.io/",
+            "mark": "https://git.internal.example/example/.github/raw/HEAD/Logo.png",
+            "navigation": {name: {"label": name.title(), "url": f"https://example.org/{name}/"}
+                           for name in ("documentation", "contributing", "security", "support")},
+            "groups": [{"title": "Build apps", "repositories": [
+                {"name": "swift-core", "kind": "library", "icon": "https://git.internal.example/example/swift-core/raw/HEAD/Logo.png"},
+                {"name": "homebrew-tap", "kind": "distribution", "icon": "https://git.internal.example/example/homebrew-tap/raw/HEAD/Logo.png"},
+            ]}],
+        }
+        api = Mock()
+        api.optional_json.side_effect = [
+            {"docs": {"targets": ["Core"], "traits": ["Preview"]}},
+            None,
+        ]
+        derived = derive_configuration(
+            profile,
+            api,
+            {"swift-core": {"default_branch": "master"}, "homebrew-tap": {"default_branch": "master"}},
+            env={"GITHUB_SERVER_URL": "https://git.internal.example", "GITHUB_REPOSITORY": "example/example.github.io"},
+        )
+        self.assertEqual(derived["organization"], "example")
+        self.assertEqual(derived["groups"][0]["id"], "build-apps")
+        self.assertEqual(derived["groups"][0]["projects"][0]["documentation"],
+                         {"kind": "docc", "targets": ["Core"], "traits": ["Preview"]})
+        self.assertEqual(derived["groups"][0]["projects"][0]["install"], "swift-package")
+        self.assertEqual(derived["groups"][0]["projects"][1]["install"], "tap")
+        self.assertEqual(api_url({"GITHUB_SERVER_URL": "https://git.internal.example"}),
+                         "https://git.internal.example/api/v3")
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ import sys
 
 from site_support import (
     GitHub, ROOT, SiteError, configuration, contributor_names, latest_release, latest_tag,
-    projects, readme_url, write_contributors, write_json, load_presentation,
+    projects, raw_asset_url, readme_url, server_url, write_contributors, write_json, load_presentation,
 )
 
 from site_docc import (
@@ -72,7 +72,7 @@ def documentation_traits(manifest, selection):
     return ["--traits", ",".join(selection)]
 
 
-def build_documentation(config, project, tag, cache, output, toolchain, jobs, color, icon):
+def build_documentation(config, project, tag, cache, output, toolchain, jobs, color, icon, api=None):
     repo = project["repository"]
     fingerprint = hashlib.sha256(
         (tag["commit"]["sha"] + toolchain + json.dumps(project["documentation"], sort_keys=True)
@@ -93,7 +93,7 @@ def build_documentation(config, project, tag, cache, output, toolchain, jobs, co
 
     work.mkdir(parents=True, exist_ok=True)
     revision = tag["commit"]["sha"]
-    with archive_source(config["organization"], repo, revision, cache) as source:
+    with archive_source(config["organization"], repo, revision, cache, api=api) as source:
         manifest_bytes = (source / "Package.swift").read_bytes()
         manifest = json.loads(command(["swift", "package", "dump-package"], cwd=source, capture=True))
         modules = library_targets(manifest, project["documentation"]["targets"])
@@ -148,7 +148,7 @@ def build_documentation(config, project, tag, cache, output, toolchain, jobs, co
                 "--fallback-bundle-identifier", f"org.{config['organization']}.{repo}.{module}",
                 "--fallback-default-module-kind", "Library",
                 "--checkout-path", str(source), "--source-service", "github",
-                "--source-service-base-url", f"https://github.com/{config['organization']}/{repo}/blob/{tag['name']}",
+                "--source-service-base-url", f"{server_url()}/{config['organization']}/{repo}/blob/{tag['name']}",
             ]
             command(arguments)
             archives.append(archive)
@@ -181,10 +181,13 @@ def build_documentation(config, project, tag, cache, output, toolchain, jobs, co
 
 def install_snippet(config, project, tag):
     repo = project["repository"]
-    url = f"https://github.com/{config['organization']}/{repo}.git"
+    url = f"{server_url()}/{config['organization']}/{repo}.git"
     kind = project["install"]
     if kind == "swift-package" and tag:
-        return f'.package(url: "{url}", .upToNextMinor(from: "{tag["name"].removeprefix("v")}"))'
+        version = tag["name"].removeprefix("v")
+        if version.startswith("0."):
+            return f'.package(url: "{url}", .upToNextMinor(from: "{version}"))'
+        return f'.package(url: "{url}", from: "{version}")'
     if kind == "homebrew":
         return f"brew install {config['organization']}/tap/{repo}"
     if kind == "tap":
@@ -193,9 +196,10 @@ def install_snippet(config, project, tag):
 
 
 def build(args):
-    config = configuration()
     api = GitHub()
-    repositories = api.public_repositories(config["organization"])
+    org = os.environ.get("GITHUB_REPOSITORY", "swift-library/swift-library.github.io").split("/")[0]
+    repositories = api.public_repositories(org)
+    config = configuration(api, repositories, args.profile_file)
     presentation = load_presentation(config, api, repositories, args.profile_file)
     output = args.output.resolve()
     cache = args.cache_dir.resolve()
@@ -233,20 +237,20 @@ def build(args):
                 icon = ((args.identity_root / name / icon_path).read_bytes() if args.identity_root else
                         api.bytes_file(config["organization"], name, icon_path, repo["default_branch"]))
                 documentation = build_documentation(config, project, tag, cache, output, toolchain, args.jobs,
-                                                    colors[name], icon)
+                                                    colors[name], icon, api=api)
                 (output / name / "index.html").write_text(render(
                     "documentation-home.html", repository=escape(name),
                     docs_url=escape(documentation["url"], quote=True)))
             elif project["documentation"]["kind"] == "docc":
                 print(f"{name}: unreleased; linking README", flush=True)
             docs_url = documentation["url"] if documentation else readme_url(api, config["organization"], repo)
-            logo = project.get("logo_url") or (
-                f"https://raw.githubusercontent.com/{config['organization']}/{name}/{repo['default_branch']}/{project['logo_path']}"
+            logo = project.get("logo_url") or raw_asset_url(
+                config["organization"], name, repo["default_branch"], project["logo_path"]
             )
             cards.append(render(
                 "card.html", repository=escape(name, quote=True), title=escape(name),
                 logo=escape(logo, quote=True), description=escape(repo.get("description") or ""),
-                version=escape(tag["name"] if tag else "Unreleased"),
+                version=escape(tag["name"].removeprefix("v") if tag else "Unreleased"),
                 docs_url=escape(docs_url, quote=True), github_url=escape(repo["html_url"], quote=True),
                 install_snippet=escape(install_snippet(config, project, tag)),
             ))

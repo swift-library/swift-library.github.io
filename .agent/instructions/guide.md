@@ -7,7 +7,8 @@ Read `README.md` for the site's purpose, build, preview, and validation commands
 
 ## Ownership and routing
 
-- `projects.json` owns catalog structure. GitHub metadata owns repository
+- The organization's `.github/profile/catalog.json` and member `.github/swift-package.json`
+  files own catalog structure and DocC target selection. GitHub metadata owns repository
   descriptions, versions, releases, and public membership.
 - `templates/` and `assets/` own website presentation. The organization
   `DESIGN.md` owns shared visual decisions and the icon source.
