@@ -4,39 +4,60 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import sys
 
 from site_checks import Links
 from site_docc import identity_records
-from site_support import GitHub, ROOT, SiteError, configuration, projects, load_presentation, validate_navigation
+from site_support import GitHub, ROOT, SiteError, configuration, projects, load_presentation, server_url, validate_navigation
 
 
 def check(args):
-    config = configuration()
     output = args.output.resolve()
     required = ["index.html", "404.html", "contributing/index.html", "LICENSE.txt", "CONTRIBUTORS.txt", "build-manifest.json"]
     for path in required:
         if not (output / path).is_file():
             raise SiteError(f"Missing required output: {path}")
-    links = Links(output, config["site_url"])
-    errors = links.scan()
     manifest = json.loads((output / "build-manifest.json").read_text())
     local = args.local
     api = None if local else GitHub()
     if local:
+        try:
+            config = configuration(profile_source=args.profile_file)
+        except SiteError:
+            config = {
+                "organization": manifest["organization"],
+                "site_url": manifest["site_url"],
+                "groups": [{"id": "all", "name": "All", "projects": [
+                    {"repository": item["repository"], "documentation": {"kind": "docc" if item.get("documentation") else "readme"}}
+                    for item in manifest["projects"]
+                ]}],
+            }
         skipped = manifest.get("skipped", [])
         if len(skipped) != len(set(skipped)):
-            errors.append("Build manifest repeats skipped repositories")
+            errors = ["Build manifest repeats skipped repositories"]
+        else:
+            errors = []
         configured_names = {p["repository"] for p in projects(config)}
         if not set(skipped) <= configured_names:
             errors.append("Build manifest skips repositories outside configuration")
         expected = configured_names - set(skipped)
         repositories = {name: {} for name in expected}
     else:
-        repositories = api.public_repositories(config["organization"])
+        org = manifest.get("organization")
+        if not org:
+            try:
+                org = configuration(profile_source=args.profile_file)["organization"]
+            except SiteError:
+                org = os.environ.get("GITHUB_REPOSITORY", "swift-library/swift-library.github.io").split("/")[0]
+        repositories = api.public_repositories(org)
+        config = configuration(api, repositories, args.profile_file)
+        errors = []
         expected = set(repositories) - {".github"}
+    links = Links(output, config["site_url"])
+    errors = links.scan() + errors
     actual = [entry["repository"] for entry in manifest["projects"]]
     cards = links.html(output / "index.html").repositories
     configured = [p["repository"] for p in projects(config) if p["repository"] in repositories]
@@ -70,7 +91,7 @@ def check(args):
     contributing = links.html(output / "contributing/index.html")
     if "contributing-code" not in contributing.anchors:
         errors.append("Missing contributing-code anchor")
-    policy = f"https://github.com/{config['organization']}/.github/blob/master/VERSIONING.md"
+    policy = f"{server_url()}/{config['organization']}/.github/blob/master/VERSIONING.md"
     if policy not in contributing.links:
         errors.append("Contributing page does not link the shared versioning policy")
     license_text = (ROOT / "LICENSE.txt").read_text()

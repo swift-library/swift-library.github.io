@@ -1,10 +1,11 @@
 # Site development
 
-`projects.json` owns catalog membership, ordering, logo locations, installation
-kinds, and documentation selection. The organization’s `profile/catalog.json`
-owns the promise, secondary line, description, reviewed groups and navigation.
-The builder and checks require a matching organization login and exact group
-order. All public non-fork repositories except `.github` have project cards.
+The organization's `.github` repository (`profile/catalog.json`) owns catalog
+membership, grouping, ordering, promise, secondary line, description, icons and
+navigation, while each package's `.github/swift-package.json` (`docs` field)
+declares its DocC targets and traits. The builder and checks derive the site
+catalog from those owners directly (keeping the website zero-diff across
+instances). All public non-fork repositories except `.github` have project cards.
 The catalog's labeled Documentation, Contributing, Security and Support links
 appear in the footer alongside the site's license, contributors and versioning
 links. `github-workflows` and the website link to their READMEs and use the

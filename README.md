@@ -54,7 +54,7 @@ Visitors can browse the [published catalog](https://swift-library.github.io/) di
 
 ## Usage
 
-Edit catalog structure in `projects.json` and presentation in `templates/` and `assets/`. Run `scripts/build-site`, then `scripts/check-site`; the [development guide](Documentation/Development.md) explains metadata inputs, DocC selection, caches, and preview checks.
+Edit presentation in `templates/` and `assets/`, and catalog structure in the organization `.github` repository's `profile/catalog.json`. Run `scripts/build-site`, then `scripts/check-site`; the [development guide](Documentation/Development.md) explains metadata inputs, DocC selection, caches, and preview checks.
 
 ## Requirements
 

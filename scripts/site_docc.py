@@ -10,7 +10,7 @@ import shutil
 import tarfile
 from urllib.request import Request, urlopen
 
-from site_support import SiteError
+from site_support import SiteError, api_url
 
 PIPELINE_SOURCE = Path(__file__).read_text()
 
@@ -36,7 +36,7 @@ def design_colors(design):
 
 
 @contextmanager
-def archive_source(organization, repository, revision, cache):
+def archive_source(organization, repository, revision, cache, api=None):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise SiteError("Documentation source requires a full commit SHA")
     if not hasattr(tarfile, "data_filter"):
@@ -49,9 +49,10 @@ def archive_source(organization, repository, revision, cache):
         shutil.rmtree(source)
     source.mkdir()
     try:
-        # Public archives use a credential-free download from GitHub's archive host.
-        request = Request(f"https://codeload.github.com/{organization}/{repository}/tar.gz/{revision}",
-                          headers={"User-Agent": "swift-library-site"})
+        base_api = api.base_api_url if api is not None else api_url()
+        headers = api.headers() if api is not None else {"User-Agent": "swift-library-site"}
+        request = Request(f"{base_api}/repos/{organization}/{repository}/tarball/{revision}",
+                          headers=headers)
         with urlopen(request, timeout=60) as response, archive.open("wb") as output:
             shutil.copyfileobj(response, output)
         with tarfile.open(archive) as bundle:
